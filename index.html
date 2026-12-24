@@ -304,7 +304,8 @@ function abrirPainel(){
   function timerCozinha(){ prepararSaida(); var t0=ctx.currentTime+0.03; for(var k=0;k<14;k++){ sinoFM(t0+k*0.075,2637,0.25,0.35,1.41,2); } }
   function bip(){ if(!som||!ctx) return; try { if(ctx.state!=='running') ctx.resume(); timerCozinha(); } catch(e){} if(navigator.vibrate) navigator.vibrate([300,120,300]); }
   function ligarSom(){ try { ctx=ctx||new (window.AudioContext||window.webkitAudioContext)(); ctx.resume(); } catch(e){} som=true; var b=document.getElementById('p-som'); b.textContent='Som ativado ✓'; b.classList.remove('alerta'); b.classList.add('on'); }
-  function pendentes(){ return Object.keys(dados).filter(function(k){ return !impressos[k] && !vistos[k] && dados[k].recebido>Date.now()-6*3600*1000; }); }
+  var chegaram={}; /* só pedidos que chegaram com o painel aberto; o alarme toca até abrir o pedido (no máximo 3 minutos) */
+  function pendentes(){ var agora=Date.now(); return Object.keys(chegaram).filter(function(k){ return !impressos[k] && !vistos[k] && agora-chegaram[k]<3*60*1000; }); }
   function avisar(x){ try { if(window.Notification && Notification.permission==='granted'){ new Notification('Novo pedido · Vila Kitami',{body:(x.pedido.n||'Cliente')+' · '+R(total(x.pedido)), tag:x.id}); } } catch(e){} }
   setInterval(function(){ if(som && pendentes().length) bip(); },1900);
   function total(P){ var s=0; P.i.forEach(function(x){ s+=x[1]*x[2]; }); (P.c||[]).forEach(function(x){ s+=x[1]*x[2]; }); return s; }
@@ -326,7 +327,7 @@ function abrirPainel(){
       if(r.status===401){ sair('PIN incorreto.'); throw 0; } return r.json();
     }).then(function(j){
       var chegou=0;
-      (j.pedidos||[]).forEach(function(x){ if(!dados[x.id]){ chegou++; avisar(x); } dados[x.id]=x; if(x.recebido>desde) desde=x.recebido; });
+      (j.pedidos||[]).forEach(function(x){ if(!dados[x.id] && x.recebido>Date.now()-10*60*1000){ chegou++; chegaram[x.id]=Date.now(); avisar(x); } dados[x.id]=x; if(x.recebido>desde) desde=x.recebido; });
       var lim=Date.now()-36*3600*1000; Object.keys(dados).forEach(function(k){ if(dados[k].recebido<lim) delete dados[k]; });
       lsSet('kitami-pedidos',dados); lsSet('kitami-desde',desde);
       var d=new Date(); st.textContent='Atualizado às '+pad(d.getHours())+':'+pad(d.getMinutes());
@@ -338,7 +339,7 @@ function abrirPainel(){
   function sair(msg){ lsSet('kitami-pin',''); pin=''; clearInterval(timer); document.getElementById('p-area').hidden=true; document.getElementById('p-login').hidden=false; document.getElementById('p-erro').textContent=msg||''; }
   document.getElementById('p-login').addEventListener('submit',function(e){ e.preventDefault(); ligarSom(); pin=document.getElementById('p-pin').value.trim(); lsSet('kitami-pin',pin); entrar(); });
   document.getElementById('p-atualizar').addEventListener('click',buscar);
-  document.getElementById('p-som').addEventListener('click',function(){ ligarSom(); bip();
+  document.getElementById('p-som').addEventListener('click',function(){ ligarSom();
     try { if(window.Notification && Notification.permission==='default') Notification.requestPermission(); } catch(e){} });
   document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible' && pin) buscar(); });
   document.getElementById('p-lista').addEventListener('click',function(e){
@@ -354,7 +355,7 @@ function abrirPainel(){
   });
   var inicio=document.getElementById('p-inicio');
   ['pointerdown','keydown','touchstart'].forEach(function(ev){ document.addEventListener(ev,function(){ if(!som) ligarSom(); },{capture:true}); });
-  inicio.addEventListener('click',function(){ ligarSom(); inicio.hidden=true; bip(); });
+  inicio.addEventListener('click',function(){ ligarSom(); inicio.hidden=true; });
   setInterval(function(){ var b=document.getElementById('p-som'); if(som && ctx && ctx.state!=='running'){ try{ ctx.resume(); }catch(e){} } if(!som){ b.textContent='Som desligado · toque para ligar'; b.classList.add('alerta'); b.classList.remove('on'); } },3000);
   if(pin){ inicio.hidden=false; entrar(); }
 }
