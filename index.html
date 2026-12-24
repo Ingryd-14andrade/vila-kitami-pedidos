@@ -169,6 +169,8 @@ body.painel-on > :not(#painel):not(#cupom){display:none!important}
 .ped .tag{justify-self:start;font-size:12px;font-weight:700;border-radius:999px;padding:3px 10px;background:var(--verm-claro);color:var(--verm)}
 .ped .tag.ok{background:transparent;color:var(--ok);border:1px solid var(--ok)}
 .ped .v{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.ped.esp{background:#f4f1ec;box-shadow:none;border:2px dashed #cfc6b8;opacity:.9}.ped .tag.esp{background:#e8e1d6;color:#6b6257}.ped .conf{grid-column:1/-1;font-size:13px;font-weight:700;color:var(--verm)}
+.p-sec{max-width:560px;margin:10px auto 0;font-weight:700;font-size:15px}.p-sec small{display:block;font-weight:400;color:var(--suave);font-size:13px;margin-top:2px}
 .p-vazio{text-align:center;color:var(--suave);padding:40px 10px}
 .colar{max-width:420px;margin:0 auto 16px;display:grid;gap:10px}.colar p{margin:0;color:var(--suave);font-size:14.5px}.colar textarea{min-height:110px}
 .c-dica{max-width:420px;margin:14px auto 0;color:var(--suave);font-size:13.5px;text-align:center}
@@ -232,7 +234,7 @@ body.painel-on > :not(#painel):not(#cupom){display:none!important}
     <p class="erro" id="p-erro"></p>
   </form>
   <div id="p-area" hidden>
-    <div class="p-acoes"><button type="button" class="chip" id="p-atualizar">Atualizar</button><button type="button" class="chip alerta" id="p-som">Som desligado · toque para ligar</button></div>
+    <div class="p-acoes"><button type="button" class="chip" id="p-atualizar">Atualizar</button><button type="button" class="chip alerta" id="p-som" hidden>Som desligado · toque para ligar</button></div>
     <div id="p-lista" class="p-lista"></div>
   </div>
 </section>
@@ -309,17 +311,27 @@ function abrirPainel(){
   function avisar(x){ try { if(window.Notification && Notification.permission==='granted'){ new Notification('Novo pedido · Vila Kitami',{body:(x.pedido.n||'Cliente')+' · '+R(total(x.pedido)), tag:x.id}); } } catch(e){} }
   setInterval(function(){ if(som && pendentes().length) bip(); },1900);
   function total(P){ var s=0; P.i.forEach(function(x){ s+=x[1]*x[2]; }); (P.c||[]).forEach(function(x){ s+=x[1]*x[2]; }); return s; }
+  var confirmados=lsGet('kitami-confirmados',{});
+  function codigo(id){ return String(id).replace(/[^a-z0-9]/gi,'').slice(-4).toUpperCase(); }
+  function cartao(x,espera){
+    var P=x.pedido, d=new Date(x.recebido), ok=impressos[x.id];
+    var tag=espera?'<span class="tag esp">Aguardando WhatsApp</span>':'<span class="tag'+(ok?' ok':'')+'">'+(ok?'Impresso':'Confirmado')+'</span>';
+    return '<button type="button" class="ped'+(espera?' esp':(ok?'':' novo'))+'" data-ped="'+esc2(x.id)+'"><b>'+esc2(P.n||'Cliente')+' · #'+codigo(x.id)+'</b><span class="h">'+pad(d.getHours())+':'+pad(d.getMinutes())+'</span>'+
+      tag+'<span class="v">'+R(total(P))+'</span>'+
+      '<small>'+esc2((P.m==='Entrega'?'Entrega · ':'Retirada · ')+P.i.map(function(i){ return i[1]+'x '+i[0]; }).join(', '))+'</small>'+
+      (espera?'<span class="conf">Chegou no WhatsApp? Toque para confirmar e abrir a notinha</span>':'')+'</button>';
+  }
   function desenhar(){
     var arr=Object.keys(dados).map(function(k){ return dados[k]; }).sort(function(a,b){ return b.recebido-a.recebido; });
     var limite=Date.now()-36*3600*1000; arr=arr.filter(function(x){ return x.recebido>limite; });
-    var novos=arr.filter(function(x){ return !impressos[x.id]; }).length;
+    var esp=arr.filter(function(x){ return !confirmados[x.id] && !impressos[x.id] && x.recebido>Date.now()-3*3600*1000; });
+    var conf=arr.filter(function(x){ return confirmados[x.id] || impressos[x.id]; });
+    var novos=conf.filter(function(x){ return !impressos[x.id]; }).length;
     document.title=(novos?'('+novos+') ':'')+'Pedidos · Vila Kitami';
-    document.getElementById('p-lista').innerHTML = arr.length ? arr.map(function(x){
-      var P=x.pedido, d=new Date(x.recebido), ok=impressos[x.id];
-      return '<button type="button" class="ped'+(ok?'':' novo')+'" data-ped="'+esc2(x.id)+'"><b>'+esc2(P.n||'Cliente')+'</b><span class="h">'+pad(d.getHours())+':'+pad(d.getMinutes())+'</span>'+
-        '<span class="tag'+(ok?' ok':'')+'">'+(ok?'Impresso':'Novo')+'</span><span class="v">'+R(total(P))+'</span>'+
-        '<small>'+esc2((P.m==='Entrega'?'Entrega · ':'Retirada · ')+P.i.map(function(i){ return i[1]+'x '+i[0]; }).join(', '))+'</small></button>';
-    }).join('') : '<div class="p-vazio">Nenhum pedido nas últimas 36 horas.<br>Quando um cliente enviar, ele aparece aqui.</div>';
+    var h='';
+    if(esp.length) h+='<div class="p-sec">Aguardando chegar no WhatsApp ('+esp.length+')<small>O cliente abriu o WhatsApp, mas o pedido só vale quando a mensagem chegar. Confira o código # na mensagem.</small></div>'+esp.map(function(x){ return cartao(x,true); }).join('');
+    if(conf.length) h+='<div class="p-sec">Pedidos confirmados</div>'+conf.map(function(x){ return cartao(x,false); }).join('');
+    document.getElementById('p-lista').innerHTML = h || '<div class="p-vazio">Nenhum pedido agora.<br>Quando um cliente abrir o WhatsApp com um pedido, ele aparece aqui para você confirmar.</div>';
   }
   function buscar(){
     st.textContent='Atualizando…';
@@ -327,11 +339,11 @@ function abrirPainel(){
       if(r.status===401){ sair('PIN incorreto.'); throw 0; } return r.json();
     }).then(function(j){
       var chegou=0;
-      (j.pedidos||[]).forEach(function(x){ if(!dados[x.id] && x.recebido>Date.now()-10*60*1000){ chegou++; chegaram[x.id]=Date.now(); avisar(x); } dados[x.id]=x; if(x.recebido>desde) desde=x.recebido; });
+      (j.pedidos||[]).forEach(function(x){ if(!dados[x.id]){ chegou++; } dados[x.id]=x; if(x.recebido>desde) desde=x.recebido; });
       var lim=Date.now()-36*3600*1000; Object.keys(dados).forEach(function(k){ if(dados[k].recebido<lim) delete dados[k]; });
       lsSet('kitami-pedidos',dados); lsSet('kitami-desde',desde);
       var d=new Date(); st.textContent='Atualizado às '+pad(d.getHours())+':'+pad(d.getMinutes());
-      if(chegou) bip(); desenhar();
+      desenhar();
     }).catch(function(e){ if(e!==0) st.textContent='Sem conexão. Tentando de novo…'; });
   }
   function ciclo(){ clearInterval(timer); timer=setInterval(function(){ buscar(); },20000); }
@@ -344,7 +356,7 @@ function abrirPainel(){
   document.addEventListener('visibilitychange',function(){ if(document.visibilityState==='visible' && pin) buscar(); });
   document.getElementById('p-lista').addEventListener('click',function(e){
     var b=e.target.closest('[data-ped]'); if(!b) return; var x=dados[b.dataset.ped]; if(!x) return;
-    vistos[x.id]=Date.now(); lsSet('kitami-vistos',vistos);
+    vistos[x.id]=Date.now(); lsSet('kitami-vistos',vistos); confirmados[x.id]=Date.now(); lsSet('kitami-confirmados',confirmados);
     pn.hidden=true; document.body.classList.remove('painel-on');
     var v=document.getElementById('c-voltar'); v.hidden=false;
     mostrarCupom(x.pedido, x.id); window.scrollTo(0,0);
@@ -357,7 +369,7 @@ function abrirPainel(){
   ['pointerdown','keydown','touchstart'].forEach(function(ev){ document.addEventListener(ev,function(){ if(!som) ligarSom(); },{capture:true}); });
   inicio.addEventListener('click',function(){ ligarSom(); inicio.hidden=true; });
   setInterval(function(){ var b=document.getElementById('p-som'); if(som && ctx && ctx.state!=='running'){ try{ ctx.resume(); }catch(e){} } if(!som){ b.textContent='Som desligado · toque para ligar'; b.classList.add('alerta'); b.classList.remove('on'); } },3000);
-  if(pin){ inicio.hidden=false; entrar(); }
+  if(pin){ entrar(); }
 }
 function abrirImpressao(){
   document.title='Imprimir pedido · Vila Kitami';
@@ -631,6 +643,7 @@ function falta(){
 function mensagem(){
   var s = soma(), L = [];
   L.push('*Novo pedido · Vila Kitami Sushi*','');
+  var COD_I=L.length;
   L.push('*Cliente:* '+val('nome'),'*WhatsApp:* '+val('tel'),'');
   L.push('*Itens*');
   st.itens.forEach(function(i){ var p=porId[i.id]; L.push(i.q+'x '+p.nome+' — '+brl(p.preco*i.q)); if (i.obs) L.push('   _obs: '+i.obs+'_'); });
@@ -643,6 +656,8 @@ function mensagem(){
   L.push('*Pagamento:* '+st.pag+(st.pag==='Dinheiro' && val('troco') ? ' · troco pra R$ '+val('troco') : ''));
   if (val('obs')) L.push('*Obs.:* '+val('obs'));
   L.push('','*Total:* '+brl(s.tot));
+  var txt=L.join('\n'), h=0; for (var k=0;k<txt.length;k++){ h=((h<<5)-h+txt.charCodeAt(k))|0; }
+  L.splice(COD_I,0,'*Código do pedido:* #'+(h>>>0).toString(36).slice(-4).toUpperCase(),'');
   return L.join('\n');
 }
 function linkCupom(){
@@ -657,7 +672,7 @@ function linkCupom(){
 var envioId = null, envioHash = '';
 function enviarPainel(){
   try {
-    var txt = mensagem(), h = 0; for (var k=0;k<txt.length;k++){ h=((h<<5)-h+txt.charCodeAt(k))|0; }
+    var txt = mensagem().replace(/\*Código do pedido:\*[^\n]*\n\n/,''), h = 0; for (var k=0;k<txt.length;k++){ h=((h<<5)-h+txt.charCodeAt(k))|0; }
     h = (h>>>0).toString(36);
     if (h !== envioHash){ var d=new Date(), p2=function(n){return String(n).padStart(2,'0');}; envioHash=h; envioId=d.getFullYear()+p2(d.getMonth()+1)+p2(d.getDate())+'-'+p2(d.getHours())+p2(d.getMinutes())+p2(d.getSeconds())+'-'+h; }
     var P = {ts:Date.now(), n:val('nome'), t:val('tel'), m:st.modo, p:st.pag,
